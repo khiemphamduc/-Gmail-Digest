@@ -7,6 +7,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  PlugZap,
   SlidersHorizontal,
   X,
 } from "lucide-react";
@@ -40,6 +41,11 @@ const NAV_ITEMS: NavItem[] = [
     href: "/admin/services",
     label: "Dịch vụ & Bộ lọc Regex",
     icon: SlidersHorizontal,
+  },
+  {
+    href: "/admin/integration",
+    label: "Test Kết nối & API",
+    icon: PlugZap,
   },
 ];
 

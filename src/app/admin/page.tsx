@@ -233,7 +233,9 @@ export default function AdminOverviewPage() {
                           </p>
                         </td>
                         <td className="px-4 py-3.5">
-                          {acc.status === "TOKEN_EXPIRED" ? (
+                          {acc.status === "PENDING" ? (
+                            <Badge tone="info">Chưa kết nối</Badge>
+                          ) : acc.status === "TOKEN_EXPIRED" ? (
                             <Badge tone="warning">Hết hạn Token</Badge>
                           ) : (
                             <Badge tone="danger">Lỗi kết nối</Badge>

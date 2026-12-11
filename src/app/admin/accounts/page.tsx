@@ -4,15 +4,18 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   ChevronLeft,
   ChevronRight,
-  Plus,
-  RefreshCw,
+  ExternalLink,
+  MailPlus,
+  PlugZap,
   Search,
   ShieldCheck,
   Trash2,
   X,
 } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
 import { useForm } from "react-hook-form";
+import { toast } from "sonner";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
@@ -24,27 +27,41 @@ import {
   connectGmailSchema,
   type ConnectGmailValues,
 } from "~/lib/validators";
+import { api } from "~/trpc/react";
 import { type GmailAccountStatus } from "~/types/otp";
 
 type FilterTab = "ALL" | GmailAccountStatus;
 
-export default function AdminAccountsPage() {
+interface ConnectTarget {
+  email: string;
+  displayName: string;
+}
+
+function AdminAccountsContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const utils = api.useUtils();
+
   const {
     accounts,
     isLoadingAccounts,
     connectAccount,
     isConnecting,
-    reconnectAccount,
-    reconnectingId,
-    isReconnecting,
     deleteAccount,
   } = useGmailAccounts();
+
+  const oauthMutation = api.otp.getGmailOAuthUrl.useMutation({
+    onError: (err) => {
+      toast.error(err.message || "Không thể khởi tạo Google OAuth2");
+    },
+  });
 
   const [searchQuery, setSearchQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<FilterTab>("ALL");
   const [pageSize, setPageSize] = React.useState<number>(20);
   const [page, setPage] = React.useState<number>(1);
-  const [connectOpen, setConnectOpen] = React.useState(false);
+  const [connectTarget, setConnectTarget] =
+    React.useState<ConnectTarget | null>(null);
 
   const {
     register,
@@ -59,6 +76,22 @@ export default function AdminAccountsPage() {
     },
   });
 
+  // Handle Google OAuth2 callback redirect params (?connected=... or ?oauthError=...)
+  React.useEffect(() => {
+    const connectedEmail = searchParams.get("connected");
+    const oauthError = searchParams.get("oauthError");
+
+    if (connectedEmail) {
+      toast.success(`Đã kết nối Google OAuth2 thành công cho ${connectedEmail}`);
+      void utils.otp.listAccounts.invalidate();
+      void utils.otp.dashboardStats.invalidate();
+      router.replace("/admin/accounts");
+    } else if (oauthError) {
+      toast.error(`Kết nối Google thất bại: ${oauthError}`);
+      router.replace("/admin/accounts");
+    }
+  }, [searchParams, router, utils]);
+
   // Reset pagination to page 1 when search or status filter changes
   React.useEffect(() => {
     setPage(1);
@@ -68,6 +101,7 @@ export default function AdminAccountsPage() {
     return {
       ALL: accounts.length,
       ACTIVE: accounts.filter((a) => a.status === "ACTIVE").length,
+      PENDING: accounts.filter((a) => a.status === "PENDING").length,
       TOKEN_EXPIRED: accounts.filter((a) => a.status === "TOKEN_EXPIRED")
         .length,
       ERROR: accounts.filter((a) => a.status === "ERROR").length,
@@ -94,16 +128,29 @@ export default function AdminAccountsPage() {
     safePage * pageSize
   );
 
-  const onConnectSubmit = async (values: ConnectGmailValues) => {
-    await connectAccount(values);
+  const onQuickAddSubmit = async (values: ConnectGmailValues) => {
+    const created = await connectAccount(values);
     reset();
-    setConnectOpen(false);
+    setConnectTarget({
+      email: created.email,
+      displayName: created.displayName,
+    });
+  };
+
+  const handleAuthorizeGoogle = async () => {
+    if (!connectTarget) return;
+    const res = await oauthMutation.mutateAsync({
+      email: connectTarget.email,
+      displayName: connectTarget.displayName,
+    });
+    window.location.href = res.authUrl;
   };
 
   const FILTER_TABS: Array<{ key: FilterTab; label: string; count: number }> =
     [
       { key: "ALL", label: "Tất cả", count: counts.ALL },
       { key: "ACTIVE", label: "Hoạt động", count: counts.ACTIVE },
+      { key: "PENDING", label: "Chưa kết nối", count: counts.PENDING },
       {
         key: "TOKEN_EXPIRED",
         label: "Hết hạn Token",
@@ -115,26 +162,83 @@ export default function AdminAccountsPage() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
-            Quản lý 100 tài khoản Gmail
-          </h1>
-          <p className="text-sm text-slate-500">
-            Theo dõi trạng thái OAuth2 Token, tìm kiếm hộp thư và kết nối lại
-            khi hết hạn quyền truy cập.
-          </p>
-        </div>
-
-        <Button
-          size="md"
-          onClick={() => setConnectOpen(true)}
-          className="shrink-0 shadow-sm"
-        >
-          <Plus className="h-4 w-4" />
-          Kết nối thêm Gmail
-        </Button>
+      <div>
+        <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+          Quản lý 100 tài khoản Gmail
+        </h1>
+        <p className="text-sm text-slate-500">
+          Thêm nhanh địa chỉ Gmail, cấp quyền Google OAuth2 và theo dõi trạng
+          thái đồng bộ của từng hộp thư.
+        </p>
       </div>
+
+      {/* Quick Add Email Card */}
+      <Card className="border-blue-200/80 bg-gradient-to-r from-blue-50/50 to-white">
+        <CardContent className="p-4 sm:p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white">
+              <MailPlus className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Thêm tài khoản Gmail mới
+              </h2>
+              <p className="text-xs text-slate-500">
+                Nhập Gmail → bấm <strong>Thêm &amp; Kết nối</strong> để lưu vào
+                danh sách và mở form xác thực Google OAuth2 ngay.
+              </p>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleSubmit(onQuickAddSubmit)}
+            className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-start"
+          >
+            <div className="space-y-1 sm:col-span-5">
+              <Label htmlFor="quick-add-email" className="sr-only">
+                Địa chỉ Gmail
+              </Label>
+              <Input
+                id="quick-add-email"
+                type="email"
+                placeholder="Nhập Gmail cần thêm, vd: otp.shop01@gmail.com"
+                {...register("email")}
+              />
+              {errors.email ? (
+                <p className="text-xs text-rose-600">{errors.email.message}</p>
+              ) : null}
+            </div>
+
+            <div className="space-y-1 sm:col-span-4">
+              <Label htmlFor="quick-add-name" className="sr-only">
+                Tên gợi nhớ
+              </Label>
+              <Input
+                id="quick-add-name"
+                placeholder="Tên gợi nhớ (tùy chọn, vd: ChatGPT #01)"
+                {...register("displayName")}
+              />
+              {errors.displayName ? (
+                <p className="text-xs text-rose-600">
+                  {errors.displayName.message}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="sm:col-span-3">
+              <Button
+                type="submit"
+                size="md"
+                disabled={isConnecting}
+                className="h-11 w-full shadow-sm"
+              >
+                <PlugZap className="h-4 w-4" />
+                {isConnecting ? "Đang thêm..." : "Thêm & Kết nối"}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
 
       {/* Filter & Search Bar */}
       <Card>
@@ -223,11 +327,11 @@ export default function AdminAccountsPage() {
           ) : paginatedAccounts.length === 0 ? (
             <div className="py-14 text-center">
               <p className="text-sm font-semibold text-slate-700">
-                Không tìm thấy tài khoản Gmail nào khớp bộ lọc
+                Chưa có tài khoản Gmail nào khớp bộ lọc
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Thử xóa từ khóa tìm kiếm hoặc chuyển sang tab &ldquo;Tất
-                cả&rdquo;.
+                Hãy nhập địa chỉ Gmail ở khung phía trên để thêm mới và kết nối
+                Google OAuth2.
               </p>
             </div>
           ) : (
@@ -238,93 +342,100 @@ export default function AdminAccountsPage() {
                     <th className="px-5 py-3.5">Email</th>
                     <th className="px-4 py-3.5">Trạng thái</th>
                     <th className="px-4 py-3.5">Lần quét cuối</th>
-                    <th className="px-4 py-3.5">Thông báo lỗi</th>
+                    <th className="px-4 py-3.5">Ghi chú / Lỗi</th>
                     <th className="px-5 py-3.5 text-right">Hành động</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {paginatedAccounts.map((acc) => {
-                    const busyReconnect =
-                      isReconnecting && reconnectingId === acc.id;
+                  {paginatedAccounts.map((acc) => (
+                    <tr
+                      key={acc.id}
+                      className="transition-colors hover:bg-slate-50/70"
+                    >
+                      <td className="px-5 py-3.5">
+                        <p className="font-mono text-xs font-semibold text-slate-900 sm:text-sm">
+                          {acc.email}
+                        </p>
+                        <p className="text-xs text-slate-400">
+                          {acc.displayName} • {acc.todayLookupCount} lượt hôm
+                          nay
+                        </p>
+                      </td>
 
-                    return (
-                      <tr
-                        key={acc.id}
-                        className="transition-colors hover:bg-slate-50/70"
-                      >
-                        <td className="px-5 py-3.5">
-                          <p className="font-mono text-xs font-semibold text-slate-900 sm:text-sm">
-                            {acc.email}
-                          </p>
-                          <p className="text-xs text-slate-400">
-                            {acc.displayName} • {acc.todayLookupCount} lượt hôm
-                            nay
-                          </p>
-                        </td>
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        {acc.status === "ACTIVE" ? (
+                          <Badge tone="success">Hoạt động</Badge>
+                        ) : acc.status === "PENDING" ? (
+                          <Badge tone="info">Chưa kết nối</Badge>
+                        ) : acc.status === "TOKEN_EXPIRED" ? (
+                          <Badge tone="warning">Hết hạn Token</Badge>
+                        ) : (
+                          <Badge tone="danger">Lỗi API</Badge>
+                        )}
+                      </td>
 
-                        <td className="whitespace-nowrap px-4 py-3.5">
-                          {acc.status === "ACTIVE" ? (
-                            <Badge tone="success">Hoạt động</Badge>
-                          ) : acc.status === "TOKEN_EXPIRED" ? (
-                            <Badge tone="warning">Hết hạn Token</Badge>
-                          ) : (
-                            <Badge tone="danger">Lỗi API</Badge>
-                          )}
-                        </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-500">
+                        {acc.status === "PENDING"
+                          ? "Chờ xác thực"
+                          : formatRelativeTime(acc.lastSyncedAt)}
+                      </td>
 
-                        <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-500">
-                          {formatRelativeTime(acc.lastSyncedAt)}
-                        </td>
+                      <td className="max-w-xs px-4 py-3.5 text-xs">
+                        {acc.errorMessage ? (
+                          <span
+                            className={cn(
+                              "font-medium",
+                              acc.status === "PENDING"
+                                ? "text-blue-700"
+                                : "text-rose-600"
+                            )}
+                          >
+                            {acc.errorMessage}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">
+                            Đồng bộ ổn định
+                          </span>
+                        )}
+                      </td>
 
-                        <td className="max-w-xs px-4 py-3.5 text-xs">
-                          {acc.errorMessage ? (
-                            <span className="font-medium text-rose-600">
-                              {acc.errorMessage}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">
-                              Đồng bộ ổn định
-                            </span>
-                          )}
-                        </td>
+                      <td className="whitespace-nowrap px-5 py-3.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            variant={
+                              acc.status === "PENDING"
+                                ? "primary"
+                                : acc.status === "ACTIVE"
+                                  ? "ghost"
+                                  : "outline"
+                            }
+                            size="sm"
+                            onClick={() =>
+                              setConnectTarget({
+                                email: acc.email,
+                                displayName: acc.displayName,
+                              })
+                            }
+                          >
+                            <PlugZap className="h-3.5 w-3.5" />
+                            {acc.status === "PENDING"
+                              ? "Kết nối ngay"
+                              : "Kết nối lại"}
+                          </Button>
 
-                        <td className="whitespace-nowrap px-5 py-3.5 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <Button
-                              variant={
-                                acc.status === "ACTIVE" ? "ghost" : "outline"
-                              }
-                              size="sm"
-                              disabled={busyReconnect}
-                              onClick={() =>
-                                void reconnectAccount({ id: acc.id })
-                              }
-                            >
-                              <RefreshCw
-                                className={cn(
-                                  "h-3.5 w-3.5",
-                                  busyReconnect && "animate-spin"
-                                )}
-                              />
-                              Kết nối lại
-                            </Button>
-
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Xóa ${acc.email}`}
-                              onClick={() =>
-                                void deleteAccount({ id: acc.id })
-                              }
-                              className="text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Xóa ${acc.email}`}
+                            onClick={() => void deleteAccount({ id: acc.id })}
+                            className="text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -374,69 +485,75 @@ export default function AdminAccountsPage() {
         </CardContent>
       </Card>
 
-      {/* Simulated Google OAuth2 Connect Modal */}
+      {/* Google OAuth2 Connect Modal */}
       <Modal
-        open={connectOpen}
-        onClose={() => setConnectOpen(false)}
-        title="Kết nối tài khoản Gmail mới (Mô phỏng OAuth2)"
-        description="Trong giai đoạn Backend, nút này sẽ chuyển hướng tới màn hình Google OAuth2 Consent (quyền gmail.readonly)."
+        open={Boolean(connectTarget)}
+        onClose={() => setConnectTarget(null)}
+        title="Xác thực Google OAuth2 cho Gmail"
+        description="Hệ thống sẽ chuyển bạn sang màn hình đăng nhập Google để cấp quyền đọc thư đến cho tài khoản này."
         maxWidthClass="max-w-md"
       >
-        <form onSubmit={handleSubmit(onConnectSubmit)} className="space-y-4">
-          <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-xs text-blue-800">
-            <p className="flex items-center gap-1.5 font-semibold">
-              <ShieldCheck className="h-4 w-4 text-blue-600" />
-              Scope yêu cầu: gmail.readonly
-            </p>
-            <p className="mt-1 text-blue-700">
-              Hệ thống chỉ đọc thư đến để trích xuất mã OTP, tuyệt đối không có
-              quyền gửi hay xóa email.
-            </p>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="new-gmail">Địa chỉ Gmail kết nối</Label>
-            <Input
-              id="new-gmail"
-              type="email"
-              placeholder="otphub.box101@gmail.com"
-              {...register("email")}
-            />
-            {errors.email ? (
-              <p className="text-xs text-rose-600">{errors.email.message}</p>
-            ) : null}
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="new-display-name">Tên gợi nhớ / Nhóm dịch vụ</Label>
-            <Input
-              id="new-display-name"
-              placeholder="Ví dụ: ChatGPT Plus Pool #101"
-              {...register("displayName")}
-            />
-            {errors.displayName ? (
-              <p className="text-xs text-rose-600">
-                {errors.displayName.message}
+        {connectTarget ? (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                Email chuẩn bị kết nối
               </p>
-            ) : null}
-          </div>
+              <p className="mt-1 font-mono text-sm font-bold text-slate-900">
+                {connectTarget.email}
+              </p>
+              <p className="text-xs text-slate-500">
+                Tên gợi nhớ: {connectTarget.displayName}
+              </p>
+            </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              variant="outline"
-              onClick={() => setConnectOpen(false)}
-              disabled={isConnecting}
-            >
-              Hủy
-            </Button>
-            <Button type="submit" disabled={isConnecting}>
-              {isConnecting
-                ? "Đang xác thực OAuth2..."
-                : "Ủy quyền & Kết nối Gmail"}
-            </Button>
+            <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-xs text-blue-800">
+              <p className="flex items-center gap-1.5 font-semibold">
+                <ShieldCheck className="h-4 w-4 text-blue-600" />
+                Quyền truy cập: gmail.readonly
+              </p>
+              <p className="mt-1 text-blue-700">
+                Chỉ đọc thư mới để bóc mã OTP, Refresh Token được mã hóa
+                AES-256-GCM trước khi lưu vào PostgreSQL.
+              </p>
+            </div>
+
+            <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+              <Button
+                variant="outline"
+                onClick={() => setConnectTarget(null)}
+                disabled={oauthMutation.isPending}
+              >
+                Kết nối sau
+              </Button>
+              <Button
+                onClick={() => void handleAuthorizeGoogle()}
+                disabled={oauthMutation.isPending}
+              >
+                <ExternalLink className="h-4 w-4" />
+                {oauthMutation.isPending
+                  ? "Đang tạo liên kết Google..."
+                  : "Đăng nhập Google & Cấp quyền"}
+              </Button>
+            </div>
           </div>
-        </form>
+        ) : null}
       </Modal>
     </div>
+  );
+}
+
+export default function AdminAccountsPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="space-y-4">
+          <div className="h-28 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+          <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+        </div>
+      }
+    >
+      <AdminAccountsContent />
+    </React.Suspense>
   );
 }

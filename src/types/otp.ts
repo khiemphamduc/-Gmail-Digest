@@ -1,6 +1,6 @@
 export type ExtractType = "CODE" | "LINK";
 
-export type GmailAccountStatus = "ACTIVE" | "TOKEN_EXPIRED" | "ERROR";
+export type GmailAccountStatus = "PENDING" | "ACTIVE" | "TOKEN_EXPIRED" | "ERROR";
 
 export type LookupStatus =
   | "WAITING"

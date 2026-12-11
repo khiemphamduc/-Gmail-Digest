@@ -72,8 +72,9 @@ export const connectGmailSchema = z.object({
   displayName: z
     .string()
     .trim()
-    .min(2, "Tên gợi nhớ tối thiểu 2 ký tự")
-    .max(50, "Tên gợi nhớ tối đa 50 ký tự"),
+    .max(50, "Tên gợi nhớ tối đa 50 ký tự")
+    .optional()
+    .default(""),
 });
 
 export type ConnectGmailValues = z.infer<typeof connectGmailSchema>;

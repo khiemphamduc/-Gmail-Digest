@@ -11,12 +11,25 @@ import {
   protectedProcedure,
   publicProcedure,
 } from "~/server/api/trpc";
+import {
+  callBackend,
+  getBackendBaseUrl,
+  isBackendEnabled,
+} from "~/server/beClient";
 import { getMockDb } from "~/server/mockStore";
-import { type DashboardStats, type ServiceConfig } from "~/types/otp";
+import {
+  type DashboardStats,
+  type GmailAccount,
+  type LookupResult,
+  type ServiceConfig,
+} from "~/types/otp";
 
 export const otpRouter = createTRPCRouter({
   // Public: Active services for customer lookup dropdown
-  publicServices: publicProcedure.query(() => {
+  publicServices: publicProcedure.query(async () => {
+    if (isBackendEnabled()) {
+      return callBackend<ServiceConfig[]>("/api/public/services");
+    }
     const db = getMockDb();
     return db.services.filter((s) => s.isActive);
   }),
@@ -28,7 +41,15 @@ export const otpRouter = createTRPCRouter({
         resetPoll: z.boolean().optional(),
       })
     )
-    .query(({ input }) => {
+    .query(async ({ input }) => {
+      if (isBackendEnabled()) {
+        const params = new URLSearchParams({
+          email: input.email,
+          serviceSlug: input.serviceSlug,
+        });
+        return callBackend<LookupResult>(`/api/public/lookup?${params}`);
+      }
+
       const db = getMockDb();
       const service = db.services.find(
         (s) => s.slug === input.serviceSlug && s.isActive
@@ -61,7 +82,14 @@ export const otpRouter = createTRPCRouter({
     }),
 
   // Admin: KPI overview + accounts needing immediate attention
-  dashboardStats: protectedProcedure.query(() => {
+  dashboardStats: protectedProcedure.query(async () => {
+    if (isBackendEnabled()) {
+      return callBackend<{
+        stats: DashboardStats;
+        alertAccounts: GmailAccount[];
+      }>("/api/admin/dashboard");
+    }
+
     const db = getMockDb();
     const activeCount = db.accounts.filter((a) => a.status === "ACTIVE").length;
     const tokenExpiredCount = db.accounts.filter(
@@ -91,34 +119,53 @@ export const otpRouter = createTRPCRouter({
   }),
 
   // Admin: All 100 Gmail accounts
-  listAccounts: protectedProcedure.query(() => {
+  listAccounts: protectedProcedure.query(async () => {
+    if (isBackendEnabled()) {
+      return callBackend<GmailAccount[]>("/api/admin/accounts");
+    }
     const db = getMockDb();
     return db.accounts;
   }),
 
-  // Admin: Simulated OAuth2 Gmail connection
+  // Admin: Connect Gmail account
   connectAccount: protectedProcedure
     .input(connectGmailSchema)
-    .mutation(({ input }) => {
+    .mutation(async ({ input }) => {
+      if (isBackendEnabled()) {
+        return callBackend<GmailAccount>("/api/admin/accounts", {
+          method: "POST",
+          body: JSON.stringify(input),
+        });
+      }
+
       const db = getMockDb();
-      const exists = db.accounts.some(
+      const existing = db.accounts.find(
         (a) => a.email.toLowerCase() === input.email.toLowerCase()
       );
-      if (exists) {
-        throw new TRPCError({
-          code: "CONFLICT",
-          message: `Hộp thư ${input.email} đã tồn tại trong danh sách kết nối.`,
-        });
+      if (existing) {
+        if (existing.status === "ACTIVE") {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: `Hộp thư ${input.email} đã được kết nối trong hệ thống.`,
+          });
+        }
+        if (input.displayName?.trim()) {
+          existing.displayName = input.displayName.trim();
+        }
+        return existing;
       }
 
       const now = new Date().toISOString();
       const newAccount = {
         id: `acc-${Date.now()}`,
         email: input.email.toLowerCase(),
-        displayName: input.displayName,
-        status: "ACTIVE" as const,
+        displayName:
+          input.displayName?.trim() ||
+          input.email.split("@")[0] ||
+          "Gmail",
+        status: "PENDING" as const,
         lastSyncedAt: now,
-        errorMessage: null,
+        errorMessage: "Chưa xác thực Google OAuth2",
         todayLookupCount: 0,
         connectedAt: now,
       };
@@ -130,7 +177,14 @@ export const otpRouter = createTRPCRouter({
   // Admin: Re-authenticate OAuth2 token for an expired/error account
   reconnectAccount: protectedProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(({ input }) => {
+    .mutation(async ({ input }) => {
+      if (isBackendEnabled()) {
+        return callBackend<GmailAccount>(
+          `/api/admin/accounts/${input.id}/reconnect`,
+          { method: "POST" }
+        );
+      }
+
       const db = getMockDb();
       const account = db.accounts.find((a) => a.id === input.id);
       if (!account) {
@@ -149,14 +203,24 @@ export const otpRouter = createTRPCRouter({
   // Admin: Remove a Gmail account from pool
   deleteAccount: protectedProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(({ input }) => {
+    .mutation(async ({ input }) => {
+      if (isBackendEnabled()) {
+        return callBackend<{ deletedId: string }>(
+          `/api/admin/accounts/${input.id}`,
+          { method: "DELETE" }
+        );
+      }
+
       const db = getMockDb();
       db.accounts = db.accounts.filter((a) => a.id !== input.id);
       return { deletedId: input.id };
     }),
 
   // Admin: List all services (including inactive)
-  listServices: protectedProcedure.query(() => {
+  listServices: protectedProcedure.query(async () => {
+    if (isBackendEnabled()) {
+      return callBackend<ServiceConfig[]>("/api/admin/services");
+    }
     const db = getMockDb();
     return db.services;
   }),
@@ -164,7 +228,14 @@ export const otpRouter = createTRPCRouter({
   // Admin: Add or update service & regex configuration
   upsertService: protectedProcedure
     .input(serviceFormSchema)
-    .mutation(({ input }) => {
+    .mutation(async ({ input }) => {
+      if (isBackendEnabled()) {
+        return callBackend<ServiceConfig>("/api/admin/services", {
+          method: "POST",
+          body: JSON.stringify(input),
+        });
+      }
+
       const db = getMockDb();
       const duplicateSlug = db.services.find(
         (s) => s.slug === input.slug && s.id !== input.id
@@ -218,7 +289,17 @@ export const otpRouter = createTRPCRouter({
   // Admin: Toggle active state of a service
   toggleService: protectedProcedure
     .input(z.object({ id: z.string(), isActive: z.boolean() }))
-    .mutation(({ input }) => {
+    .mutation(async ({ input }) => {
+      if (isBackendEnabled()) {
+        return callBackend<ServiceConfig>(
+          `/api/admin/services/${input.id}/toggle`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ isActive: input.isActive }),
+          }
+        );
+      }
+
       const db = getMockDb();
       const srv = db.services.find((s) => s.id === input.id);
       if (!srv) {
@@ -235,9 +316,189 @@ export const otpRouter = createTRPCRouter({
   // Admin: Delete service
   deleteService: protectedProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(({ input }) => {
+    .mutation(async ({ input }) => {
+      if (isBackendEnabled()) {
+        return callBackend<{ deletedId: string }>(
+          `/api/admin/services/${input.id}`,
+          { method: "DELETE" }
+        );
+      }
+
       const db = getMockDb();
       db.services = db.services.filter((s) => s.id !== input.id);
       return { deletedId: input.id };
+    }),
+
+  // Admin: Test Backend & PostgreSQL health endpoint
+  checkBackendHealth: protectedProcedure
+    .input(
+      z
+        .object({
+          backendUrl: z.string().url("URL Backend không hợp lệ").optional(),
+        })
+        .optional()
+    )
+    .mutation(async ({ input }) => {
+      const testedUrl = getBackendBaseUrl(input?.backendUrl);
+      const startedAt = Date.now();
+      const feMode = isBackendEnabled() ? ("BACKEND" as const) : ("MOCK" as const);
+      const configuredBackendUrl =
+        process.env.BACKEND_API_URL?.trim() ?? null;
+
+      try {
+        const res = await fetch(`${testedUrl}/health`, {
+          cache: "no-store",
+          signal: AbortSignal.timeout(5000),
+        });
+        const latencyMs = Date.now() - startedAt;
+        const data = (await res.json()) as {
+          status?: string;
+          database?: string;
+          timestamp?: string;
+          message?: string;
+        };
+
+        return {
+          ok: res.ok && data.status === "ok",
+          feMode,
+          configuredBackendUrl,
+          testedUrl,
+          database: data.database ?? (res.ok ? "connected" : "disconnected"),
+          latencyMs,
+          timestamp: data.timestamp ?? null,
+          error: res.ok ? null : (data.message ?? `HTTP ${res.status}`),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          feMode,
+          configuredBackendUrl,
+          testedUrl,
+          database: "disconnected",
+          latencyMs: Date.now() - startedAt,
+          timestamp: null,
+          error:
+            err instanceof Error
+              ? err.message
+              : "Không kết nối được tới Backend",
+        };
+      }
+    }),
+
+  // Admin: Generate Google OAuth2 Consent URL from Backend
+  getGmailOAuthUrl: protectedProcedure
+    .input(
+      z
+        .object({
+          email: z.string().trim().email("Email không hợp lệ").optional(),
+          displayName: z.string().trim().max(50).optional(),
+          backendUrl: z.string().url("URL Backend không hợp lệ").optional(),
+        })
+        .optional()
+    )
+    .mutation(async ({ input }) => {
+      const targetUrl = getBackendBaseUrl(input?.backendUrl);
+      const params = new URLSearchParams({ mode: "json" });
+      if (input?.email) {
+        params.set("email", input.email);
+      }
+      if (input?.displayName) {
+        params.set("displayName", input.displayName);
+      }
+
+      const directParams = new URLSearchParams();
+      if (input?.email) {
+        directParams.set("email", input.email);
+      }
+      if (input?.displayName) {
+        directParams.set("displayName", input.displayName);
+      }
+      const directConnectUrl = directParams.toString()
+        ? `${targetUrl}/api/gmail/connect?${directParams.toString()}`
+        : `${targetUrl}/api/gmail/connect`;
+
+      try {
+        const res = await fetch(
+          `${targetUrl}/api/gmail/connect?${params.toString()}`,
+          {
+            cache: "no-store",
+            signal: AbortSignal.timeout(5000),
+          }
+        );
+
+        const body = (await res.json()) as {
+          url?: string;
+          message?: string;
+          error?: string;
+        };
+
+        if (!res.ok || !body.url) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              body.message ??
+              body.error ??
+              `Backend trả về lỗi HTTP ${res.status}`,
+          });
+        }
+
+        return {
+          authUrl: body.url,
+          directConnectUrl,
+        };
+      } catch (err) {
+        if (err instanceof TRPCError) throw err;
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message:
+            err instanceof Error
+              ? `Không gọi được ${targetUrl}/api/gmail/connect: ${err.message}`
+              : "Không gọi được Backend API",
+        });
+      }
+    }),
+
+  // Admin: Test /api/public/lookup directly against Backend
+  testBackendLookup: protectedProcedure
+    .input(
+      z.object({
+        email: z.string().trim().email("Email kiểm thử không hợp lệ"),
+        serviceSlug: z.string().trim().min(1, "Vui lòng chọn dịch vụ"),
+        backendUrl: z.string().url("URL Backend không hợp lệ").optional(),
+      })
+    )
+    .mutation(async ({ input }) => {
+      const targetUrl = getBackendBaseUrl(input.backendUrl);
+      const params = new URLSearchParams({
+        email: input.email,
+        serviceSlug: input.serviceSlug,
+      });
+
+      const startedAt = Date.now();
+      try {
+        const res = await fetch(
+          `${targetUrl}/api/public/lookup?${params.toString()}`,
+          {
+            cache: "no-store",
+            signal: AbortSignal.timeout(5000),
+          }
+        );
+        const latencyMs = Date.now() - startedAt;
+        const payload = (await res.json()) as unknown;
+
+        return {
+          statusCode: res.status,
+          latencyMs,
+          payload,
+        };
+      } catch (err) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message:
+            err instanceof Error
+              ? `Không gọi được ${targetUrl}/api/public/lookup: ${err.message}`
+              : "Lỗi kết nối Backend",
+        });
+      }
     }),
 });
