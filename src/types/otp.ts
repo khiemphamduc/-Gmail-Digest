@@ -36,6 +36,16 @@ export interface GmailAccount {
   connectedAt: string;
 }
 
+export interface MatchedEmailItem {
+  messageId: string;
+  sender: string;
+  subject: string;
+  snippet: string;
+  receivedAt: string;
+  extractedValue: string | null;
+  extractType: ExtractType;
+}
+
 export interface LookupResult {
   status: LookupStatus;
   email: string;
@@ -49,6 +59,22 @@ export interface LookupResult {
   receivedAt: string | null;
   expiresAt: string | null;
   ttlSecondsTotal: number;
+  withinMinutes?: number;
+  recentMessages?: MatchedEmailItem[];
+  message: string;
+}
+
+export interface MailContentItem extends MatchedEmailItem {
+  bodyText: string;
+}
+
+export interface MailContentResult {
+  status: "OK" | "NOT_FOUND" | "ERROR";
+  email: string;
+  serviceSlug: string;
+  serviceName: string;
+  withinMinutes: number;
+  messages: MailContentItem[];
   message: string;
 }
 

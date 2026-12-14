@@ -38,6 +38,11 @@ const NAV_ITEMS: NavItem[] = [
     icon: Mail,
   },
   {
+    href: "/admin/messages",
+    label: "Đọc nội dung mail",
+    icon: Mail,
+  },
+  {
     href: "/admin/services",
     label: "Dịch vụ & Bộ lọc Regex",
     icon: SlidersHorizontal,

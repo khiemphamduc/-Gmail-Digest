@@ -21,10 +21,29 @@ import {
   type DashboardStats,
   type GmailAccount,
   type LookupResult,
+  type MailContentResult,
   type ServiceConfig,
 } from "~/types/otp";
 
 export const otpRouter = createTRPCRouter({
+  lookupMessages: protectedProcedure
+    .input(lookupFormSchema.extend({
+      withinMinutes: z.number().int().min(1).max(1440).default(10),
+    }))
+    .query(async ({ input }) => {
+      if (!isBackendEnabled()) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Cần kết nối Backend để đọc nội dung mail thật." });
+      }
+      if (!process.env.ADMIN_DEMO_EMAIL || !process.env.ADMIN_DEMO_PASSWORD || !process.env.AUTH_SECRET) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Cần cấu hình tài khoản quản trị và AUTH_SECRET trước khi đọc nội dung mail." });
+      }
+      const params = new URLSearchParams({
+        email: input.email,
+        serviceSlug: input.serviceSlug,
+        withinMinutes: String(input.withinMinutes),
+      });
+      return callBackend<MailContentResult>(`/api/public/messages?${params}`);
+    }),
   // Public: Active services for customer lookup dropdown
   publicServices: publicProcedure.query(async () => {
     if (isBackendEnabled()) {
@@ -38,6 +57,7 @@ export const otpRouter = createTRPCRouter({
   lookupCode: publicProcedure
     .input(
       lookupFormSchema.extend({
+        withinMinutes: z.number().int().min(1).max(1440).default(10),
         resetPoll: z.boolean().optional(),
       })
     )
@@ -46,11 +66,77 @@ export const otpRouter = createTRPCRouter({
         const params = new URLSearchParams({
           email: input.email,
           serviceSlug: input.serviceSlug,
+          withinMinutes: String(input.withinMinutes),
         });
         return callBackend<LookupResult>(`/api/public/lookup?${params}`);
       }
 
       const db = getMockDb();
+
+      if (input.serviceSlug === "all") {
+        const matchedAccount = db.accounts.find(
+          (a) => a.email.toLowerCase() === input.email.toLowerCase()
+        );
+        if (!matchedAccount) {
+          return {
+            status: "NOT_FOUND" as const,
+            email: input.email,
+            serviceSlug: "all",
+            serviceName: "Tất cả email",
+            extractType: "CODE" as const,
+            value: null,
+            subject: null,
+            sender: null,
+            snippet: null,
+            receivedAt: null,
+            expiresAt: null,
+            ttlSecondsTotal: 900,
+            withinMinutes: input.withinMinutes,
+            recentMessages: [],
+            message:
+              "Email này chưa được kết nối trong hệ thống quản lý hoặc chưa có thư mới.",
+          };
+        }
+
+        const nowIso = new Date(Date.now() - 45_000).toISOString();
+        return {
+          status: "WAITING" as const,
+          email: input.email,
+          serviceSlug: "all",
+          serviceName: "Tất cả email",
+          extractType: "CODE" as const,
+          value: null,
+          subject: null,
+          sender: null,
+          snippet: null,
+          receivedAt: null,
+          expiresAt: null,
+          ttlSecondsTotal: 900,
+          withinMinutes: input.withinMinutes,
+          recentMessages: [
+            {
+              messageId: "mock-all-1",
+              sender: "info@account.netflix.com",
+              subject: "Netflix: Mã đăng nhập của bạn",
+              snippet: "Mã đăng nhập của bạn là: 7391. Hiệu lực trong 15 phút.",
+              receivedAt: nowIso,
+              extractedValue: "7391",
+              extractType: "CODE" as const,
+            },
+            {
+              messageId: "mock-all-2",
+              sender: "no-reply@accounts.google.com",
+              subject: "Thông báo bảo mật tài khoản Google",
+              snippet: "Có thiết bị mới đăng nhập vào tài khoản Google của bạn.",
+              receivedAt: new Date(Date.now() - 180_000).toISOString(),
+              extractedValue: null,
+              extractType: "CODE" as const,
+            },
+          ],
+          message: `Đã tải 2 thư mới nhất trong ${input.withinMinutes} phút gần đây.`,
+        };
+      }
+
       const service = db.services.find(
         (s) => s.slug === input.serviceSlug && s.isActive
       );
@@ -73,12 +159,37 @@ export const otpRouter = createTRPCRouter({
         db.extraLookupsToday += 1;
       }
 
-      return resolveMockLookup({
+      const mockRes = resolveMockLookup({
         email: input.email,
         service,
         accounts: db.accounts,
         pollAttempt: nextAttempt,
       });
+
+      const recentMessages =
+        (mockRes.status === "FOUND_CODE" || mockRes.status === "FOUND_LINK") &&
+        mockRes.value &&
+        mockRes.receivedAt
+          ? [
+              {
+                messageId: `mock-${mockRes.serviceSlug}-${nextAttempt}`,
+                sender: mockRes.sender ?? service.senderFilter,
+                subject: mockRes.subject ?? service.name,
+                snippet:
+                  mockRes.snippet ??
+                  `Email từ ${service.name} khớp bộ lọc ${input.withinMinutes} phút gần nhất.`,
+                receivedAt: mockRes.receivedAt,
+                extractedValue: mockRes.value,
+                extractType: mockRes.extractType,
+              },
+            ]
+          : [];
+
+      return {
+        ...mockRes,
+        withinMinutes: input.withinMinutes,
+        recentMessages,
+      };
     }),
 
   // Admin: KPI overview + accounts needing immediate attention

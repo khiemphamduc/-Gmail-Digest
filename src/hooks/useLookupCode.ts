@@ -5,6 +5,7 @@ import { api } from "~/trpc/react";
 export interface UseLookupCodeOptions {
   email: string;
   serviceSlug: string;
+  withinMinutes?: number;
   enabled: boolean;
   autoRefresh: boolean;
 }
@@ -12,6 +13,7 @@ export interface UseLookupCodeOptions {
 export function useLookupCode({
   email,
   serviceSlug,
+  withinMinutes = 10,
   enabled,
   autoRefresh,
 }: UseLookupCodeOptions) {
@@ -19,6 +21,7 @@ export function useLookupCode({
     {
       email,
       serviceSlug,
+      withinMinutes,
     },
     {
       enabled: enabled && Boolean(email) && Boolean(serviceSlug),

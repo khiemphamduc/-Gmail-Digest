@@ -71,3 +71,16 @@ Toàn bộ giao diện gọi dữ liệu thông qua 3 custom hooks chuẩn hóa 
 - `src/hooks/useServices.ts`
 
 Ở giai đoạn Backend tiếp theo, bạn chỉ cần thay phần truy xuất dữ liệu trong `src/server/api/routers/otp.ts` từ `getMockDb()` sang **Prisma Client (PostgreSQL)** và **Google Gmail API** mà không cần chỉnh sửa bất kỳ component giao diện nào.
+# Đọc nội dung mail
+
+Truy cập `/admin/messages` từ menu **Đọc nội dung mail** hoặc nút **Đọc mail** ở từng hộp thư, đăng nhập
+quản trị, nhập email đã kết nối và chọn dịch vụ/khoảng thời gian.
+Màn này hiển thị `subject`, `bodyText` (dự phòng `snippet`), người gửi và thời gian nhận.
+Nội dung dạng text được giới hạn 8.000 ký tự/thư từ Backend; mỗi lần tải tối đa
+15 thư khi chọn tất cả email hoặc 10 thư khi chọn một dịch vụ.
+
+Để đọc mail thật, cần cấu hình `BACKEND_API_URL`, `ADMIN_DEMO_EMAIL`,
+`ADMIN_DEMO_PASSWORD`, `AUTH_SECRET` ở FE và cùng giá trị `INTERNAL_API_KEY`
+ở FE/BE, cùng kết nối Google OAuth hợp lệ ở BE. Màn nội dung không dùng dữ liệu demo.
+BE từ chối `/api/public/messages` khi thiếu hoặc sai internal key;
+FE yêu cầu session quản trị. Luồng lấy mã hiện tại giữ nguyên.

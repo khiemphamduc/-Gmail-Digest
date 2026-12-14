@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   CheckCircle2,
+  Clock,
   Copy,
   Inbox,
   KeyRound,
@@ -27,12 +28,35 @@ import { usePublicServices } from "~/hooks/useServices";
 import { cn } from "~/lib/utils";
 import { lookupFormSchema, type LookupFormValues } from "~/lib/validators";
 import { DEMO_LOOKUP_PRESETS } from "~/mocks/mockCodes";
+import { type ServiceConfig } from "~/types/otp";
+
+const TIME_WINDOW_OPTIONS = [5, 10, 30, 60] as const;
+
+const ALL_EMAILS_SERVICE: ServiceConfig = {
+  id: "srv-all",
+  name: "Tất cả email (Mọi người gửi)",
+  slug: "all",
+  icon: "Mail",
+  brandColor: "blue",
+  senderFilter: "",
+  subjectFilter: "",
+  extractRegex: "",
+  extractType: "CODE",
+  ttlMinutes: 15,
+  isActive: true,
+  updatedAt: "",
+};
+
+interface SubmittedLookupQuery extends LookupFormValues {
+  withinMinutes: number;
+}
 
 export default function CustomerLookupPage() {
   const { services, isLoading: loadingServices } = usePublicServices();
 
   const [submittedQuery, setSubmittedQuery] =
-    React.useState<LookupFormValues | null>(null);
+    React.useState<SubmittedLookupQuery | null>(null);
+  const [withinMinutes, setWithinMinutes] = React.useState<number>(10);
   const [autoRefresh, setAutoRefresh] = React.useState(true);
 
   const {
@@ -46,26 +70,40 @@ export default function CustomerLookupPage() {
     resolver: zodResolver(lookupFormSchema),
     defaultValues: {
       email: "",
-      serviceSlug: "chatgpt",
+      serviceSlug: "netflix",
     },
   });
 
   const currentEmail = watch("email");
   const currentServiceSlug = watch("serviceSlug");
 
-  // Ensure default serviceSlug matches an active service once loaded
+  const allServiceOptions = React.useMemo(
+    () => [ALL_EMAILS_SERVICE, ...services],
+    [services]
+  );
+
+  // Ensure default serviceSlug prefers "netflix", else falls back to first option
   React.useEffect(() => {
     if (
-      services.length > 0 &&
-      !services.some((s) => s.slug === currentServiceSlug)
+      allServiceOptions.length > 0 &&
+      !allServiceOptions.some((s) => s.slug === currentServiceSlug)
     ) {
-      setValue("serviceSlug", services[0]!.slug);
+      const preferred =
+        allServiceOptions.find((s) => s.slug === "netflix") ??
+        allServiceOptions[0]!;
+      setValue("serviceSlug", preferred.slug);
     }
-  }, [services, currentServiceSlug, setValue]);
+  }, [allServiceOptions, currentServiceSlug, setValue]);
+
+  const selectedService = React.useMemo(
+    () => allServiceOptions.find((s) => s.slug === currentServiceSlug) ?? null,
+    [allServiceOptions, currentServiceSlug]
+  );
 
   const lookup = useLookupCode({
     email: submittedQuery?.email ?? "",
     serviceSlug: submittedQuery?.serviceSlug ?? "",
+    withinMinutes: submittedQuery?.withinMinutes ?? withinMinutes,
     enabled: Boolean(submittedQuery),
     autoRefresh,
   });
@@ -74,11 +112,12 @@ export default function CustomerLookupPage() {
     setValue("email", values.email);
     if (
       submittedQuery?.email === values.email &&
-      submittedQuery?.serviceSlug === values.serviceSlug
+      submittedQuery?.serviceSlug === values.serviceSlug &&
+      submittedQuery?.withinMinutes === withinMinutes
     ) {
       void lookup.refetchNow();
     } else {
-      setSubmittedQuery(values);
+      setSubmittedQuery({ ...values, withinMinutes });
     }
   };
 
@@ -86,7 +125,7 @@ export default function CustomerLookupPage() {
     setValue("email", email, { shouldValidate: true });
     setValue("serviceSlug", serviceSlug, { shouldValidate: true });
     setAutoRefresh(true);
-    setSubmittedQuery({ email, serviceSlug });
+    setSubmittedQuery({ email, serviceSlug, withinMinutes });
   };
 
   return (
@@ -194,7 +233,7 @@ export default function CustomerLookupPage() {
                   name="serviceSlug"
                   render={({ field }) => (
                     <ServicePicker
-                      services={services}
+                      services={allServiceOptions}
                       value={field.value}
                       onChange={field.onChange}
                       disabled={loadingServices}
@@ -202,10 +241,14 @@ export default function CustomerLookupPage() {
                   )}
                 />
 
-                {services.length > 0 ? (
+                {allServiceOptions.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5 pt-0.5">
-                    {services.slice(0, 5).map((srv) => {
+                    {allServiceOptions.slice(0, 6).map((srv) => {
                       const active = currentServiceSlug === srv.slug;
+                      const chipLabel =
+                        srv.slug === "all"
+                          ? "Tất cả"
+                          : srv.name.split(" ")[0];
                       return (
                         <button
                           key={srv.id}
@@ -227,7 +270,7 @@ export default function CustomerLookupPage() {
                             brandColor={srv.brandColor}
                             size="sm"
                           />
-                          {srv.name.split(" ")[0]}
+                          {chipLabel}
                         </button>
                       );
                     })}
@@ -239,6 +282,52 @@ export default function CustomerLookupPage() {
                     {errors.serviceSlug.message}
                   </p>
                 ) : null}
+              </div>
+
+              {/* Time Window Filter (Default: 10 minutes) + Active Service Sender Indicator */}
+              <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <Clock className="h-3.5 w-3.5 text-blue-600" />
+                    Chỉ lấy thư trong vòng:
+                  </span>
+                  {selectedService ? (
+                    <span className="truncate font-mono text-[11px] text-slate-500">
+                      {selectedService.slug === "all"
+                        ? "from: tất cả người gửi"
+                        : `from:${selectedService.senderFilter}`}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {TIME_WINDOW_OPTIONS.map((mins) => {
+                    const active = withinMinutes === mins;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => {
+                          setWithinMinutes(mins);
+                          if (submittedQuery) {
+                            setSubmittedQuery({
+                              ...submittedQuery,
+                              withinMinutes: mins,
+                            });
+                          }
+                        }}
+                        className={cn(
+                          "rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all",
+                          active
+                            ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                        )}
+                      >
+                        {mins} phút
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Primary CTA Button */}
@@ -260,6 +349,7 @@ export default function CustomerLookupPage() {
                 isLoading={lookup.isLoading}
                 isFetching={lookup.isFetching}
                 error={lookup.error}
+                withinMinutes={submittedQuery.withinMinutes}
                 autoRefresh={autoRefresh}
                 onToggleAutoRefresh={setAutoRefresh}
                 onRetry={() => void lookup.refetchNow()}
