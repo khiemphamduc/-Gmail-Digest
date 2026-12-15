@@ -28,7 +28,7 @@ import {
 export const otpRouter = createTRPCRouter({
   lookupMessages: protectedProcedure
     .input(lookupFormSchema.extend({
-      withinMinutes: z.number().int().min(1).max(1440).default(10),
+      withinMinutes: z.number().int().min(1).max(10080).default(10),
     }))
     .query(async ({ input }) => {
       if (!isBackendEnabled()) {
@@ -57,7 +57,7 @@ export const otpRouter = createTRPCRouter({
   lookupCode: publicProcedure
     .input(
       lookupFormSchema.extend({
-        withinMinutes: z.number().int().min(1).max(1440).default(10),
+        withinMinutes: z.number().int().min(1).max(10080).default(10),
         resetPoll: z.boolean().optional(),
       })
     )

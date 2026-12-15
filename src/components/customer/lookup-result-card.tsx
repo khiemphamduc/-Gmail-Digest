@@ -15,7 +15,6 @@ import * as React from "react";
 import { toast } from "sonner";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Switch } from "~/components/ui/switch";
 import { cn, formatRelativeTime, formatTimeClock } from "~/lib/utils";
 import { type LookupResult } from "~/types/otp";
 
@@ -25,8 +24,6 @@ export interface LookupResultCardProps {
   isFetching: boolean;
   error: string | null;
   withinMinutes?: number;
-  autoRefresh: boolean;
-  onToggleAutoRefresh: (next: boolean) => void;
   onRetry: () => void;
 }
 
@@ -36,8 +33,6 @@ export function LookupResultCard({
   isFetching,
   error,
   withinMinutes = 10,
-  autoRefresh,
-  onToggleAutoRefresh,
   onRetry,
 }: LookupResultCardProps) {
   const [copied, setCopied] = React.useState(false);
@@ -87,7 +82,7 @@ export function LookupResultCard({
         <div className="mb-3 flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
             <Mail className="h-3.5 w-3.5 text-blue-600" />
-            Thư khớp bộ lọc trong {activeWindowMinutes} phút gần nhất
+            Thư từ người gửi trong {activeWindowMinutes} phút gần nhất (có thể chưa khớp mã/link)
           </span>
           <Badge tone="neutral">{result.recentMessages.length} thư</Badge>
         </div>
@@ -230,16 +225,7 @@ export function LookupResultCard({
                 />
                 Làm mới
               </Button>
-              <div className="flex items-center gap-1.5 rounded-xl border border-blue-100 bg-white px-2.5 py-1.5">
-                <span className="text-[11px] font-medium text-slate-600">
-                  Auto 5s
-                </span>
-                <Switch
-                  checked={autoRefresh}
-                  onCheckedChange={onToggleAutoRefresh}
-                  label="Tự động kiểm tra lại sau mỗi 5 giây"
-                />
-              </div>
+
             </div>
           </div>
           {recentEmailsSection}
@@ -253,36 +239,31 @@ export function LookupResultCard({
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
               <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-600">
-                <Loader2 className="h-5 w-5 animate-spin" />
+                {isFetching ? <Loader2 className="h-5 w-5 animate-spin" /> : <Mail className="h-5 w-5" />}
               </div>
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-sm font-semibold text-slate-900">
                     {isLoading
                       ? "Đang quét hộp thư Gmail..."
-                      : "Đang chờ thư xác nhận mới về..."}
+                      : "Chưa tìm thấy mã xác thực"}
                   </h3>
                   {isFetching && !isLoading ? (
                     <Badge tone="info">Đang quét...</Badge>
                   ) : null}
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  {result?.message ??
-                    `Hệ thống đang kiểm tra thư mới nhất trong ${activeWindowMinutes} phút gần đây.`}
+                  {isFetching
+                    ? `Đang kiểm tra thư trong ${activeWindowMinutes} phút gần đây.`
+                    : "Chưa có mã phù hợp trong khoảng thời gian đã chọn. Bấm “Kiểm tra lại” để tìm lại."}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-100 bg-white px-3.5 py-2.5 sm:justify-end">
-              <span className="text-xs font-medium text-slate-700">
-                Tự kiểm tra mỗi 5s
-              </span>
-              <Switch
-                checked={autoRefresh}
-                onCheckedChange={onToggleAutoRefresh}
-                label="Tự động kiểm tra lại sau mỗi 5 giây"
-              />
-            </div>
+            <Button variant="outline" size="sm" onClick={onRetry} disabled={isFetching}>
+              <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} />
+              Kiểm tra lại
+            </Button>
           </div>
         </div>
         {recentEmailsSection}
@@ -540,16 +521,7 @@ export function LookupResultCard({
               Kiểm tra lại ngay
             </Button>
 
-            <div className="flex items-center gap-2">
-              <Switch
-                checked={autoRefresh}
-                onCheckedChange={onToggleAutoRefresh}
-                label="Tự động kiểm tra mỗi 5 giây"
-              />
-              <span className="text-xs text-slate-600">
-                Tự quét lại mỗi 5 giây
-              </span>
-            </div>
+            <p className="text-xs text-slate-600">Bấm “Kiểm tra lại ngay” khi bạn muốn tìm thư mới.</p>
           </div>
         </div>
       </div>

@@ -30,7 +30,7 @@ import { lookupFormSchema, type LookupFormValues } from "~/lib/validators";
 import { DEMO_LOOKUP_PRESETS } from "~/mocks/mockCodes";
 import { type ServiceConfig } from "~/types/otp";
 
-const TIME_WINDOW_OPTIONS = [5, 10, 30, 60] as const;
+const TIME_WINDOW_OPTIONS = [5, 10, 30, 60, 1440, 2880, 10080] as const;
 
 const ALL_EMAILS_SERVICE: ServiceConfig = {
   id: "srv-all",
@@ -57,7 +57,6 @@ export default function CustomerLookupPage() {
   const [submittedQuery, setSubmittedQuery] =
     React.useState<SubmittedLookupQuery | null>(null);
   const [withinMinutes, setWithinMinutes] = React.useState<number>(10);
-  const [autoRefresh, setAutoRefresh] = React.useState(true);
 
   const {
     register,
@@ -105,7 +104,6 @@ export default function CustomerLookupPage() {
     serviceSlug: submittedQuery?.serviceSlug ?? "",
     withinMinutes: submittedQuery?.withinMinutes ?? withinMinutes,
     enabled: Boolean(submittedQuery),
-    autoRefresh,
   });
 
   const onSubmit = (values: LookupFormValues) => {
@@ -124,7 +122,6 @@ export default function CustomerLookupPage() {
   const applyPreset = (email: string, serviceSlug: string) => {
     setValue("email", email, { shouldValidate: true });
     setValue("serviceSlug", serviceSlug, { shouldValidate: true });
-    setAutoRefresh(true);
     setSubmittedQuery({ email, serviceSlug, withinMinutes });
   };
 
@@ -323,7 +320,7 @@ export default function CustomerLookupPage() {
                             : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
                         )}
                       >
-                        {mins} phút
+                        {mins >= 1440 ? `${mins / 1440} ngày` : `${mins} phút`}
                       </button>
                     );
                   })}
@@ -350,8 +347,6 @@ export default function CustomerLookupPage() {
                 isFetching={lookup.isFetching}
                 error={lookup.error}
                 withinMinutes={submittedQuery.withinMinutes}
-                autoRefresh={autoRefresh}
-                onToggleAutoRefresh={setAutoRefresh}
                 onRetry={() => void lookup.refetchNow()}
               />
             ) : null}

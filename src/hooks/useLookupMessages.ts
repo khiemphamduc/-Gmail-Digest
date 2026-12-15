@@ -3,7 +3,7 @@
 import { api } from "~/trpc/react";
 import { type UseLookupCodeOptions } from "~/hooks/useLookupCode";
 
-export function useLookupMessages({ email, serviceSlug, withinMinutes = 10, enabled, autoRefresh }: UseLookupCodeOptions) {
+export function useLookupMessages({ email, serviceSlug, withinMinutes = 10, enabled }: UseLookupCodeOptions) {
   return api.otp.lookupMessages.useQuery(
     { email, serviceSlug, withinMinutes },
     {
@@ -11,8 +11,9 @@ export function useLookupMessages({ email, serviceSlug, withinMinutes = 10, enab
       staleTime: 0,
       gcTime: 0,
       retry: false,
-      refetchInterval: (query) =>
-        autoRefresh && !query.state.error && query.state.data?.status === "OK" ? 5000 : false,
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
     }
   );
 }

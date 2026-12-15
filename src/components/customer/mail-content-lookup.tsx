@@ -17,7 +17,6 @@ export function MailContentLookup({ initialEmail = "" }: { initialEmail?: string
   const { services, isLoading: loadingServices } = usePublicServices();
   const [submitted, setSubmitted] = useState<SubmittedQuery | null>(null);
   const [withinMinutes, setWithinMinutes] = useState(10);
-  const [autoRefresh, setAutoRefresh] = useState(true);
   const { register, handleSubmit, formState: { errors } } = useForm<LookupFormValues>({
     resolver: zodResolver(lookupFormSchema),
     defaultValues: { email: initialEmail, serviceSlug: "all" },
@@ -27,7 +26,6 @@ export function MailContentLookup({ initialEmail = "" }: { initialEmail?: string
     serviceSlug: submitted?.serviceSlug ?? "all",
     withinMinutes: submitted?.withinMinutes ?? 10,
     enabled: Boolean(submitted),
-    autoRefresh,
   });
 
   function onSubmit(values: LookupFormValues) {
@@ -68,13 +66,11 @@ export function MailContentLookup({ initialEmail = "" }: { initialEmail?: string
             <div className="space-y-2">
               <Label htmlFor="mail-window">Thời gian gần nhất</Label>
               <select id="mail-window" value={withinMinutes} onChange={(event) => setWithinMinutes(Number(event.target.value))} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm">
-                {[5, 10, 30, 60].map((minutes) => <option key={minutes} value={minutes}>{minutes} phút</option>)}
+                {[5, 10, 30, 60, 1440, 2880, 10080].map((minutes) => <option key={minutes} value={minutes}>{minutes >= 1440 ? `${minutes / 1440} ngày` : `${minutes} phút`}</option>)}
               </select>
             </div>
           </div>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input type="checkbox" checked={autoRefresh} onChange={(event) => setAutoRefresh(event.target.checked)} />Tự động cập nhật mỗi 5 giây
-          </label>
+          <p className="text-xs text-slate-500">Nếu chưa thấy thư, bấm “Lấy nội dung mail” để kiểm tra lại.</p>
           <Button type="submit" size="lg" className="w-full" disabled={query.isFetching}>
             {query.isFetching ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
             {query.isFetching ? "Đang đọc mail…" : "Lấy nội dung mail"}
